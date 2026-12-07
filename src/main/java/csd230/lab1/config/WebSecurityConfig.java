@@ -19,6 +19,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import java.util.Arrays;
+
 
 @Configuration
 @EnableWebSecurity
@@ -42,9 +46,33 @@ public class WebSecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment)
+            throws Exception {
+        boolean render = environment.acceptsProfiles(Profiles.of("render"));
         http
+
                 .authorizeHttpRequests((requests) -> requests
+
+                        .requestMatchers(request ->
+                                render &&
+                                        request.getRequestURI().startsWith("/h2-console"))
+                        .denyAll()
+
+                        .requestMatchers(request ->
+                                render &&
+                                        ("GET".equals(request.getMethod()) ||
+                                                "HEAD".equals(request.getMethod())) &&
+                                        (
+                                                Arrays.asList(RenderSpaConfig.DOCUMENT_PATHS)
+                                                        .contains(request.getRequestURI())
+                                                        || request.getRequestURI().equals("/index.html")
+                                                        || request.getRequestURI().equals("/favicon.svg")
+                                                        || request.getRequestURI().equals("/icons.svg")
+                                                        || request.getRequestURI().startsWith("/assets/")
+                                        )
+                        )
+                        .permitAll()
+
                         // 1. Allow public access to specific endpoints
                         .requestMatchers(
                                 "/h2-console/**",
@@ -102,7 +130,13 @@ public class WebSecurityConfig {
 
 
         // Required for H2 Console to work with Spring Security (it uses frames)
-        http.headers(headers -> headers.frameOptions(frameOptions -> frameOptions.disable()));
+        // http.headers(headers -> headers.frameOptions(frameOptions -> frameOptions.disable()));
+
+        if (!render) {
+            http.headers(headers ->
+                    headers.frameOptions(frameOptions ->
+                            frameOptions.disable()));
+        }
 
         // Disable CSRF for H2 Console (frames + no token support) and the REST API (non-browser clients cannot provide a token)
         http.csrf(csrf -> csrf
